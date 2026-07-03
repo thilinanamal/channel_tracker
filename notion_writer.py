@@ -8,11 +8,16 @@ What it does (and does NOT do):
   - READS every existing "Channel ID" already in your Notion database (exact, all rows).
   - Compares today's candidates against them in memory (no fuzzy search, no guessing).
   - WRITES only the genuinely new channels as REAL pages via Notion's official REST API.
-  - Prints the REAL page ids Notion returns. It never fakes a write. (Honors §0.)
+  - Prints the REAL page ids Notion returns. It never fakes a write.
 
-It does NOT discover channels. The Claude routine still does NexLev discovery and
-drops the candidates into candidates.json next to this script. This script only
-handles the part the routine keeps getting wrong: dedup + writing.
+It does NOT discover channels and it does NOT normalize NexLev schemas —
+that is normalize_candidates.py's job. This script expects candidates.json
+to already be in the canonical shape (see README).
+
+Dedup key: the "Channel ID" rich_text property (a YouTube UC... id).
+Notion has no unique-constraint feature, so exact in-memory comparison
+against ALL existing ids is the strongest guarantee available. A channel
+seen on a previous run is skipped forever after.
 
 Setup needs ONE secret: NOTION_TOKEN  (a Notion internal integration token).
 Run:  python notion_writer.py
@@ -23,6 +28,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import date, datetime
 
 import requests
@@ -35,7 +41,7 @@ CANDIDATES_FILE = os.environ.get("CANDIDATES_FILE", "candidates.json")
 BODY_NOTE = "Revenue, RPM, and view figures are Nexlev estimates."
 
 # Global monthly-views floor applied to EVERY channel, all buckets.
-# Set to 0 to disable. Default 500000.
+# (normalize_candidates.py enforces this too; this is the independent backstop.)
 MIN_MONTHLY_VIEWS = int(os.environ.get("MIN_MONTHLY_VIEWS", "500000"))
 
 NICHE_OPTIONS = {
@@ -49,11 +55,30 @@ HEADERS = {
     "Content-Type": "application/json",
 }
 
+# Retry transient Notion failures (rate limits, 5xx) instead of dying mid-run.
+MAX_RETRIES = 4
+
 
 # ---- Helpers ------------------------------------------------------------
 def die(msg):
     print(f"FATAL: {msg}", file=sys.stderr)
     sys.exit(1)
+
+
+def notion_request(method, url, **kwargs):
+    """requests wrapper with retry on 429/5xx. Returns the Response."""
+    for attempt in range(MAX_RETRIES + 1):
+        r = requests.request(method, url, headers=HEADERS, timeout=30, **kwargs)
+        if r.status_code == 429 or r.status_code >= 500:
+            if attempt == MAX_RETRIES:
+                return r
+            wait = float(r.headers.get("Retry-After", 2 ** attempt))
+            print(f"  transient {r.status_code}, retrying in {wait:.0f}s "
+                  f"({attempt + 1}/{MAX_RETRIES})...")
+            time.sleep(wait)
+            continue
+        return r
+    return r
 
 
 def mmss(seconds):
@@ -74,7 +99,6 @@ def pick_niche(channel):
     candidates.extend(channel.get("tags", []) or [])
     for c in candidates:
         if isinstance(c, str) and c.strip().lower() in NICHE_OPTIONS:
-            # return with the canonical casing from the schema
             low = c.strip().lower()
             return low.title() if low != "life stories" else "Life Stories"
     return "Other"
@@ -85,13 +109,14 @@ def best_video(channel):
     vids = channel.get("lastUploadedVideos") or []
     best = None
     for v in vids:
-        views = v.get("viewCount") or v.get("views") or 0
+        views = (v.get("viewCount") or v.get("views")
+                 or v.get("video_view_count") or 0)
         try:
             views = int(views)
         except (TypeError, ValueError):
             views = 0
         if best is None or views > best[1]:
-            vid_id = v.get("videoId") or v.get("id")
+            vid_id = v.get("videoId") or v.get("id") or v.get("video_id")
             if vid_id:
                 best = (f"https://www.youtube.com/watch?v={vid_id}", views)
     return best if best else (None, None)
@@ -113,9 +138,9 @@ def fetch_existing_channel_ids():
         payload = {"page_size": 100}
         if cursor:
             payload["start_cursor"] = cursor
-        r = requests.post(
-            f"https://api.notion.com/v1/databases/{DATABASE_ID}/query",
-            headers=HEADERS, json=payload, timeout=30,
+        r = notion_request(
+            "POST", f"https://api.notion.com/v1/databases/{DATABASE_ID}/query",
+            json=payload,
         )
         if r.status_code != 200:
             die(f"Could not query Notion ({r.status_code}): {r.text[:300]}")
@@ -180,7 +205,7 @@ def build_page(channel):
 
 
 def create_page(payload):
-    r = requests.post("https://api.notion.com/v1/pages", headers=HEADERS, json=payload, timeout=30)
+    r = notion_request("POST", "https://api.notion.com/v1/pages", json=payload)
     if r.status_code != 200:
         return None, f"{r.status_code}: {r.text[:300]}"
     return r.json().get("id"), None
@@ -191,22 +216,21 @@ def main():
     if not NOTION_TOKEN:
         die("NOTION_TOKEN env var is missing. Set it in the routine environment.")
     if not os.path.exists(CANDIDATES_FILE):
-        die(f"{CANDIDATES_FILE} not found. The routine must write it before this runs.")
+        die(f"{CANDIDATES_FILE} not found. Run normalize_candidates.py first.")
 
     with open(CANDIDATES_FILE) as f:
         raw = json.load(f)
 
     total_loaded = len(raw)
 
-    # --- Filter 1: must have a real channel id (catches the null-ID bucket loss) ---
+    # --- Filter 1: must have a real channel id (catches upstream bucket loss) ---
     with_id = [c for c in raw if c.get("ytChannelId")]
     dropped_no_id = total_loaded - len(with_id)
 
     # --- Filter 1b: id must be a real YouTube channel id (starts with "UC") ---
     # A real YouTube channel id is "UC" + 22 url-safe chars. Anything else
-    # (e.g. NexLev's internal "DB_474890" db id, which find_outlier_faceless_channels
-    # returns in its `id` field — the real id lives only in that tool's `url`) is
-    # garbage: it produces a broken Channel URL. Drop it loudly instead of writing it.
+    # (e.g. NexLev's internal DB row id from find_outlier's `id` field) is
+    # garbage: it produces a broken Channel URL. Drop it loudly.
     def valid_yt_id(cid):
         return bool(re.fullmatch(r"UC[0-9A-Za-z_-]{22}", str(cid).strip()))
 
@@ -230,14 +254,20 @@ def main():
               f"(possible upstream bucket loss — investigate if this is large)")
     if dropped_bad_id:
         print(f"  DROPPED {dropped_bad_id} for NON-YOUTUBE channel id "
-              f"(not 'UC...' — e.g. a NexLev DB id from find_outlier's `id` field; "
-              f"parse the real id from that tool's `url` instead): {bad_ids[:10]}")          
+              f"(not 'UC...' — normalize_candidates.py should have caught this): {bad_ids[:10]}")
     if dropped_low_views:
         print(f"  DROPPED {dropped_low_views} below {MIN_MONTHLY_VIEWS:,} monthly views")
     print(f"  {len(candidates)} candidate(s) passed filters")
 
     known = fetch_existing_channel_ids()
     print(f"Found {len(known)} channel(s) already in Notion")
+    if not known and not os.environ.get("ALLOW_EMPTY_DB"):
+        # An empty result usually means the integration lost access to the
+        # database (Connections panel) — writing now would re-add every channel
+        # as a "new" row. Refuse unless explicitly overridden.
+        die("Notion returned ZERO existing channels. If the tracker really is "
+            "empty, re-run with ALLOW_EMPTY_DB=1. Otherwise the integration "
+            "has lost access to the database (check Connections in Notion).")
 
     seen_this_run = set()
     new_channels = []
@@ -259,10 +289,12 @@ def main():
         else:
             failed.append((c.get("title"), err))
             print(f"  FAILED {c.get('title')}  ->  {err}")
+        time.sleep(0.35)  # stay under Notion's ~3 req/s limit
 
     print("\n=== SUMMARY ===")
     print(f"Loaded from file:            {total_loaded}")
     print(f"Dropped (missing id):        {dropped_no_id}")
+    print(f"Dropped (bad id):            {dropped_bad_id}")
     print(f"Dropped (below {MIN_MONTHLY_VIEWS:,} views): {dropped_low_views}")
     print(f"Already in Notion (skipped): {len(candidates) - len(new_channels)}")
     print(f"New written (real page ids): {len(created)}")
