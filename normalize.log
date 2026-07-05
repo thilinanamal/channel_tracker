@@ -1,0 +1,14 @@
+Raw rows per bucket: {'outlier': 1000, 'sleep_outlier': 1000, 'sleep': 463, 'vidrush': 57}
+Sleep bucket: kept 5 (1 always-keep + 4 by score), trimmed 37
+
+Normalized rows:  2520
+  dropped (too_old): 1352
+  dropped (not_monetized): 164
+  dropped (low_views): 530
+  dropped (bad_length): 74
+  dropped (sleep_outlier_not_sleep): 71
+After filters:    329
+After dedup:      110
+Final candidates: 73
+
+Wrote 73 candidate(s) to candidates.json
