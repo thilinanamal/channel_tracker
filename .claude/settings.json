@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(python *)",
+      "Bash(python3 *)",
       "Bash(pip *)",
       "Bash(git *)",
       "Bash(cp *)",
@@ -13,10 +14,23 @@
       "Bash(wc *)",
       "Bash(grep *)",
       "Bash(jq *)",
-      "mcp__NexLev__search_niche_finder_channels",
-      "mcp__NexLev__find_outlier_faceless_channels",
+      "Bash(date *)",
+      "Bash(mkdir *)",
+      "Bash(rm -f raw/*)",
+      "Bash(rm -rf raw*)",
+      "Read(//root/.claude/projects/**)",
+      "Read(//tmp/claude-0/**)",
+      "Write(//tmp/claude-0/**)",
+      "Write(raw/**)",
+      "mcp__NexLev",
       "mcp__Notion__notion-query-database-view",
-      "mcp__Notion__notion-create-pages"
+      "mcp__Notion__notion-query-data-sources",
+      "mcp__Notion__notion-fetch",
+      "mcp__Notion__notion-search"
+    ],
+    "additionalDirectories": [
+      "/root/.claude/projects",
+      "/tmp/claude-0"
     ]
   }
 }
