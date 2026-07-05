@@ -1,0 +1,15 @@
+Loaded 73 candidate(s) from candidates.json
+  73 candidate(s) passed filters
+Found 288 channel(s) already in Notion
+Genuinely new: 2
+  WROTE  The Military Point  ->  394f7ead-cdac-81d2-a412-c0e7f0f0db8d
+  WROTE  Football Paradise  ->  394f7ead-cdac-8148-94d4-d685a39f8b1d
+
+=== SUMMARY ===
+Loaded from file:            73
+Dropped (missing id):        0
+Dropped (bad id):            0
+Dropped (below 500,000 views): 0
+Already in Notion (skipped): 71
+New written (real page ids): 2
+Write failures:              0
