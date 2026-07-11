@@ -190,8 +190,56 @@ def normalize_outlier(raw, source):
 
 
 # ---- Raw file handling -----------------------------------------------------
+def unwrap_mcp_envelope(payload):
+    """Peel the MCP transport envelope off a raw tool dump, if present.
+
+    MCP tool results are delivered as a list of content blocks, e.g.
+    [{"type": "text", "text": "..."}]. For large NexLev responses the block
+    that carries the data holds the ENTIRE tool payload as a JSON *string*
+    (a dict like {"channels": [...]}), alongside a second block that is just
+    a human-readable summary ("Found 85 channels..."). When the agent saves
+    the tool result verbatim (exactly as THE ONE RULE demands), the file is
+    this envelope — not the bare {"channels": [...]} dict the normalizers
+    expect. On 2026-07-11 that mismatch made rows_of() treat the two
+    envelope blocks as two "channels", both without an id, and the whole run
+    silently produced 0 candidates.
+
+    This function peels the envelope deterministically. It renames nothing,
+    filters nothing, drops nothing — it only decodes the transport wrapper so
+    the normalizers see the same dict the tool actually returned. If the
+    payload is not an MCP envelope, it is returned unchanged.
+    """
+    is_envelope = (
+        isinstance(payload, list)
+        and payload
+        and all(isinstance(b, dict) and "text" in b for b in payload)
+    )
+    if not is_envelope:
+        return payload
+
+    fallback = None
+    for block in payload:
+        text = block.get("text")
+        if not isinstance(text, str):
+            continue
+        try:
+            decoded = json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            continue  # a plain-text summary block — skip it
+        # Prefer the block that actually carries channel rows.
+        if isinstance(decoded, dict) and any(
+            isinstance(decoded.get(k), list)
+            for k in ("channels", "results", "data", "items")
+        ):
+            return decoded
+        if fallback is None:
+            fallback = decoded
+    return fallback if fallback is not None else payload
+
+
 def rows_of(payload):
     """Tolerate the common envelope shapes a raw tool response can have."""
+    payload = unwrap_mcp_envelope(payload)
     if isinstance(payload, list):
         return payload
     if isinstance(payload, dict):
@@ -361,6 +409,27 @@ def main():
             eprint(f"WARNING: Outlier Pass had {raw_n} raw rows but 0 survivors. "
                    f"That pattern previously meant a schema-mapping bug, not a quiet day. "
                    f"Check a raw row's field names before trusting this.")
+
+    # -- Structural-failure tripwire ------------------------------------------
+    # A missing/bad id is a STRUCTURAL drop, not a business-logic one: every
+    # real channel has an id, so a channel can only lose its id if the raw
+    # dump is malformed (wrong MCP envelope, a hand-transcribed summary
+    # instead of verbatim JSON, or upstream schema drift). A quiet day drops
+    # rows for too_old / low_views / not_monetized — never for missing id.
+    # When missing id dominates, exit nonzero so the routine's "success
+    # requires exit 0" rule turns this into a loud FAILURE instead of a
+    # misleading "0 new channels" success (the exact 2026-07-11 silent bug).
+    structural = drops["missing_or_bad_id"]
+    if normalized and structural >= max(10, len(normalized) // 2):
+        eprint(
+            f"\nFATAL: {structural} of {len(normalized)} normalized rows were "
+            f"dropped for a missing/bad channel id. That is a structural "
+            f"failure in the raw dumps — wrong MCP envelope, a hand-written "
+            f"summary saved instead of verbatim tool JSON, or schema drift — "
+            f"NOT a quiet day. Refusing to write a misleadingly-empty "
+            f"candidates.json. Inspect a raw_*.json file before rerunning."
+        )
+        sys.exit(2)
 
     # `isMonetized` was only needed for filtering; the writer doesn't use it.
     for c in final:

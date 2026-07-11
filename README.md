@@ -18,9 +18,12 @@ v2 removes the AI from data handling completely:
 
 ```
 AI agent   : calls NexLev tools, saves RAW responses verbatim to raw/*.json
-Script 1   : normalize_candidates.py — knows BOTH schemas, maps to one shape,
-             applies all filters, dedupes, writes candidates.json, prints loud
-             per-reason drop counts and WARNINGs for suspicious patterns
+             (an MCP result may be an envelope of content blocks — save the whole
+             thing; the normalizer unwraps it)
+Script 1   : normalize_candidates.py — unwraps the MCP envelope, knows BOTH schemas,
+             maps to one shape, applies all filters, dedupes, writes candidates.json,
+             prints loud per-reason drop counts and WARNINGs for suspicious patterns,
+             and EXITS NONZERO if rows collapse to a structural missing-id failure
 Script 2   : notion_writer.py — reads every existing Channel ID from Notion,
              writes only genuinely new channels, prints real page ids
 ```
