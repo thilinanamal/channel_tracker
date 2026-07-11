@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+
+# Runtime artifacts (regenerated every run, never committed)
+raw/
+candidates.json
+
+# Local, per-container permission overrides (not portable across runs)
+.claude/settings.local.json

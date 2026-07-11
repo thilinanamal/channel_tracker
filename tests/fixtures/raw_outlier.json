@@ -1,0 +1,10 @@
+[
+  {
+    "type": "text",
+    "text": "Found 1 outlier faceless channel with outlier score >= 1.5.\n\nTop channels:\n1. Fixture Outlier (3.20x outlier)"
+  },
+  {
+    "type": "text",
+    "text": "{\"channels\": [{\"id\": 477828, \"title\": \"Fixture Outlier\", \"url\": \"https://youtube.com/channel/UCJ5v_MCY6GNUBTO8-D3XoAg\", \"subscribers\": 15000, \"daysSinceStart\": 30, \"isMonetized\": true, \"rpm\": 7.5, \"avgMonthlyRevenue\": 800, \"avgMonthlyViews\": 1200000, \"avgVideoLength\": 1100, \"outlierScore\": 3.2, \"categories\": [\"history\", \"documentary\"], \"lastUploadedVideos\": []}], \"totalChannels\": 1, \"description\": \"outlier faceless channels\"}"
+  }
+]

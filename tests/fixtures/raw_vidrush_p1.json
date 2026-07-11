@@ -1,0 +1,10 @@
+[
+  {
+    "type": "text",
+    "text": "Found 2 channels matching \"*\" (0% average relevance).\n\nTop matching channels:\n1. Fixture History (0% match, 12K subs, $5000/mo)\n2. Fixture Science (0% match, 8K subs, $3000/mo)"
+  },
+  {
+    "type": "text",
+    "text": "{\"niche\": \"*\", \"confidence\": 0, \"channels\": [{\"ytChannelId\": \"UCnwzMmChQ0cCNuPhicwYMTg\", \"title\": \"Fixture History\", \"channelCreationDate\": \"__RECENT__\", \"isMonetizationEnabled\": true, \"isFaceless\": true, \"outlierScore\": 2.4, \"tags\": [\"history\"], \"category\": {\"name\": \"history\"}, \"stats\": {\"subscribers\": 12000, \"monthlyRevenue\": 5000, \"monthlyViews\": 900000, \"avgVideoLength\": 1200, \"rpm\": {\"base\": 5, \"total\": 6}}}, {\"ytChannelId\": \"UChauwMcLCe4B77QOFiLISkw\", \"title\": \"Fixture Science\", \"channelCreationDate\": \"__RECENT__\", \"isMonetizationEnabled\": true, \"isFaceless\": true, \"outlierScore\": 1.9, \"tags\": [\"science\"], \"category\": {\"name\": \"science\"}, \"stats\": {\"subscribers\": 8000, \"monthlyRevenue\": 3000, \"monthlyViews\": 700000, \"avgVideoLength\": 1500, \"rpm\": {\"base\": 4, \"total\": 5}}}], \"totalResults\": 2, \"hasMore\": false, \"page\": 1, \"limit\": 100}"
+  }
+]

@@ -35,6 +35,16 @@ stated file with the Write tool. If a call errors, retry once; if it still fails
 `{"error": "<message>", "channels": []}` to that file and continue (the normalizer will
 print a WARNING for the empty bucket — that's the honest signal).
 
+**Large results spill to a file — copy it VERBATIM, do not retype the summary.**
+A big NexLev response is delivered as an MCP envelope (a list of content blocks) and
+the full payload may land in a `tool-results/*.txt` file rather than inline. Saving
+that whole envelope verbatim to `raw/...json` is CORRECT — the normalizer unwraps the
+envelope deterministically. What you must NEVER do is hand-transcribe the short
+human-readable summary ("Found 85 channels...") as the raw file; that discards the
+real channel JSON and every channel drops for a missing id. When in doubt, copy the
+entire tool output byte-for-byte. If a small page returns few results inline, still
+save the complete response object, not a paraphrase.
+
 **Vidrush bucket** (tool: `search_niche_finder_channels`)
 - Params: query `"*"`, isFaceless true, isMonetizationEnabled true, isShortsOnly false,
   channelCreatedAfter CUTOFF, minMonthlyViews 500000, minAvgVideoLength 600,
@@ -72,12 +82,14 @@ File-prefix meanings (the normalizer routes by prefix — get these exact):
     pip install -r requirements.txt
     python normalize_candidates.py raw candidates.json
 
-This maps both tool schemas to one shape, parses the `UC...` id out of the outlier
-tool's `url` field, applies every filter (90-day age, 500K global view floor,
-monetization, per-bucket length windows, sleep top-5 rule), dedupes, and writes
-candidates.json. **Read its output.** If it prints any WARNING (a bucket with 0 raw
-rows, or Outlier Pass losing 100% of its rows), report that as a problem in your
-summary — do not gloss over it.
+This unwraps the MCP envelope, maps both tool schemas to one shape, parses the `UC...`
+id out of the outlier tool's `url` field, applies every filter (90-day age, 500K
+global view floor, monetization, per-bucket length windows, sleep top-5 rule), dedupes,
+and writes candidates.json. **Read its output.** If it prints any WARNING (a bucket
+with 0 raw rows, or Outlier Pass losing 100% of its rows), report that as a problem in
+your summary — do not gloss over it. If a large share of rows drop for a missing/bad
+id, the script now EXITS NONZERO (exit 2) — that is a structural failure in the raw
+dumps, never a quiet day; treat it as a hard FAILURE and notify.
 
 ## Step 3 — Write to Notion (deterministic)
 
@@ -94,6 +106,10 @@ skipped, new written, failures). If either script exits nonzero, the run is a
 FAILURE — say so; do not report success. "0 new channels" with clean warnings-free
 output IS a valid success.
 
+Send a push notification when — and only when — the run turns up something the owner
+must act on: a script exited nonzero, any WARNING printed, or new channels were written
+to Notion. A clean "0 new channels, no warnings" run needs no notification.
+
 ## Hard rules
 - Do NOT call notion-create-pages or any Notion MCP write tool. notion_writer.py is
   the only writer.
@@ -103,3 +119,13 @@ output IS a valid success.
 - DO NOT push anything to GitHub. Discovery + Notion writes only. Script fixes belong
   in manual commits by the owner. Delete raw/ and candidates.json at the end of the
   run so the repo working tree stays clean.
+- Keep each Bash call to ONE simple command so the committed allowlist in
+  `.claude/settings.json` can match it and the run stays unattended. No multi-line
+  shell scripts, no inline comments, and no `VAR=value` assignments in a Bash call —
+  those match no prefix rule and force a permission prompt. This routine's committed
+  settings pre-approve `python`, `pip`, `cp`, `mkdir`, `rm`, `ls`, `cat`, `git status`,
+  and the NexLev / Notion-read tools. If a command still prompts, the fix is to add a
+  correctly-scoped `Bash(<cmd>:*)` rule to the committed `.claude/settings.json` and
+  commit it — never rely on the "Always allow" button, which writes to
+  `settings.local.json` that is thrown away when the ephemeral run container is
+  reclaimed (that is why permissions never "stuck" between days).
